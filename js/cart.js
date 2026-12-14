@@ -1,12 +1,26 @@
 /* ==========================================================================
-   cart.js - the shopping cart (Local Storage) and cart related rendering
+   cart.js - the shopping cart (Local Storage), the cart drawer and orders
    The cart is a small array: [{ id: 3, qty: 2 }, ...]
+   Load order: products.js -> cart.js -> validation.js -> main.js
    ========================================================================== */
 
-var CART_KEY = "dokan.cart.v1";
+var CART_KEY = "bazar.cart.v1";
+var ORDERS_KEY = "bazar.orders.v1";
 var FREE_SHIPPING_OVER = 500;
 var SHIPPING_CAIRO_GIZA = 40;
 var SHIPPING_OTHER = 60;
+var DEFAULT_GOVERNORATE = "cairo";
+
+/* The governorate chosen at checkout drives the delivery cost */
+var selectedGovernorate = DEFAULT_GOVERNORATE;
+
+/* Which of the three drawer steps is showing: items, checkout or done */
+var cartStep = "items";
+var lastCartTrigger = null;
+
+var SVG_MINUS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>';
+var SVG_PLUS = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+var SVG_TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>';
 
 /* ---------- Storage ---------- */
 
@@ -83,6 +97,7 @@ var Cart = {
     if (!found) raw.push({ id: product.id, qty: Math.min(amount, product.stock) });
     saveCartRaw(raw);
     updateCartBadge();
+    renderCartDrawer();
     return true;
   },
 
@@ -103,6 +118,7 @@ var Cart = {
     }
     saveCartRaw(next);
     updateCartBadge();
+    renderCartDrawer();
   },
 
   remove: function (id) {
@@ -114,11 +130,13 @@ var Cart = {
     }
     saveCartRaw(next);
     updateCartBadge();
+    renderCartDrawer();
   },
 
   clear: function () {
     saveCartRaw([]);
     updateCartBadge();
+    renderCartDrawer();
   },
 
   /* Delivery cost for a governorate id. Free over the threshold. */
@@ -128,10 +146,18 @@ var Cart = {
     if (subtotal >= FREE_SHIPPING_OVER) return 0;
     if (governorate === "cairo" || governorate === "giza") return SHIPPING_CAIRO_GIZA;
     return SHIPPING_OTHER;
+  },
+
+  governorate: function () {
+    return selectedGovernorate;
+  },
+
+  setGovernorate: function (value) {
+    selectedGovernorate = value || DEFAULT_GOVERNORATE;
   }
 };
 
-/* ---------- Header badge ---------- */
+/* ---------- Header badge and the small counters ---------- */
 
 function updateCartBadge() {
   var total = Cart.count();
@@ -145,133 +171,8 @@ function updateCartBadge() {
       nodes[i].classList.add("is-hidden");
     }
   }
-}
-
-/* ---------- Cart page ---------- */
-
-function renderCartPage() {
-  var body = document.getElementById("cart-body");
-  if (!body) return;
-
-  var lines = Cart.lines();
-  var layout = document.getElementById("cart-layout");
-  var empty = document.getElementById("cart-empty");
-
-  if (lines.length === 0) {
-    if (layout) layout.hidden = true;
-    if (empty) empty.hidden = false;
-    return;
-  }
-
-  if (layout) layout.hidden = false;
-  if (empty) empty.hidden = true;
-
-  body.innerHTML = "";
-  for (var i = 0; i < lines.length; i++) {
-    var line = lines[i];
-    var product = line.product;
-    var row = document.createElement("tr");
-
-    var cellItem = document.createElement("td");
-    cellItem.className = "cell-item";
-    cellItem.innerHTML =
-      '<div class="cart-item">' +
-        '<a class="cart-item__media" href="product-details.html?id=' + product.id + '">' +
-          '<img src="' + product.image + '" alt="" width="84" height="84">' +
-        "</a>" +
-        '<div class="cart-item__info">' +
-          "<h3><a></a></h3>" +
-          "<p></p>" +
-          '<button class="cart-item__remove" type="button" data-action="remove" data-id="' + product.id + '">' +
-            '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>' +
-            "Remove" +
-          "</button>" +
-        "</div>" +
-      "</div>";
-    /* product name is written as text, never as markup */
-    var link = cellItem.querySelector(".cart-item__info h3 a");
-    link.href = "product-details.html?id=" + product.id;
-    link.textContent = product.name;
-    cellItem.querySelector(".cart-item__media img").alt = product.name;
-    cellItem.querySelector(".cart-item__info p").textContent = getCategoryName(product.category);
-    row.appendChild(cellItem);
-
-    var cellPrice = document.createElement("td");
-    cellPrice.className = "cell-price";
-    cellPrice.textContent = formatPrice(product.price);
-    row.appendChild(cellPrice);
-
-    var cellQty = document.createElement("td");
-    cellQty.className = "cell-qty";
-    var stepper = document.createElement("div");
-    stepper.className = "stepper stepper--sm";
-    stepper.innerHTML =
-      '<button type="button" data-action="dec" data-id="' + product.id + '" aria-label="Decrease quantity">' +
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>' +
-      "</button>" +
-      '<input type="number" min="1" max="' + product.stock + '" value="' + line.qty + '" aria-label="Quantity for ' + product.name + '" data-action="set" data-id="' + product.id + '">' +
-      '<button type="button" data-action="inc" data-id="' + product.id + '" aria-label="Increase quantity">' +
-        '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>' +
-      "</button>";
-    cellQty.appendChild(stepper);
-    row.appendChild(cellQty);
-
-    var cellTotal = document.createElement("td");
-    cellTotal.className = "cell-total";
-    cellTotal.textContent = formatPrice(line.lineTotal);
-    row.appendChild(cellTotal);
-
-    body.appendChild(row);
-  }
-
-  updateCartSummary();
-}
-
-function updateCartSummary() {
-  var subtotal = Cart.subtotal();
-  var shipping = Cart.shipping("cairo");
-  var count = Cart.count();
-
-  setText("cart-count-label", count + (count === 1 ? " item" : " items"));
-  setText("cart-subtotal", formatPrice(subtotal));
-  setText("cart-shipping", shipping === 0 ? "Free" : formatPrice(shipping));
-  setText("cart-total", formatPrice(subtotal + shipping));
-
-  var note = document.getElementById("cart-free-shipping");
-  if (!note) return;
-
-  if (subtotal >= FREE_SHIPPING_OVER) {
-    note.className = "summary__note";
-    note.style.background = "";
-    note.style.color = "";
-    note.innerHTML = "";
-    note.appendChild(iconCheck());
-    var text = document.createElement("span");
-    text.textContent = "Free delivery unlocked. Orders over EGP 500 ship for free.";
-    note.appendChild(text);
-  } else {
-    note.className = "summary__note";
-    note.style.background = "var(--sand-deep)";
-    note.style.color = "var(--ink-soft)";
-    note.textContent = "Add " + formatPrice(FREE_SHIPPING_OVER - subtotal) + " more to get free delivery.";
-  }
-}
-
-function iconCheck() {
-  var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("width", "16");
-  svg.setAttribute("height", "16");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2.5");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", "M20 6L9 17l-5-5");
-  svg.appendChild(path);
-  return svg;
+  var counters = document.querySelectorAll("[data-cart-count-text]");
+  for (var j = 0; j < counters.length; j++) counters[j].textContent = total;
 }
 
 function setText(id, value) {
@@ -279,62 +180,411 @@ function setText(id, value) {
   if (node) node.textContent = value;
 }
 
-/* Wire the quantity buttons and the remove button on the cart page */
-function initCartPage() {
-  var body = document.getElementById("cart-body");
-  if (!body) return;
+/* The readable name of a governorate id, read from the checkout select */
+function governorateName(id) {
+  var select = document.getElementById("cart-gov");
+  if (select) {
+    for (var i = 0; i < select.options.length; i++) {
+      if (select.options[i].value === id) return select.options[i].text;
+    }
+  }
+  return id === "giza" ? "Giza" : "Cairo";
+}
 
-  body.addEventListener("click", function (event) {
-    var trigger = event.target.closest("[data-action]");
-    if (!trigger) return;
-    var id = parseInt(trigger.getAttribute("data-id"), 10);
-    var action = trigger.getAttribute("data-action");
-    var line = findLine(id);
-    if (!line) return;
+/* ---------- Drawer rendering ---------- */
 
-    if (action === "inc") {
-      if (line.qty >= line.product.stock) {
-        notify("Only " + line.product.stock + " left in stock.", "info");
-        return;
-      }
-      Cart.setQty(id, line.qty + 1);
-      renderCartPage();
-    } else if (action === "dec") {
-      if (line.qty <= 1) {
-        Cart.remove(id);
-        notify(line.product.name + " removed from your cart.", "info");
-      } else {
-        Cart.setQty(id, line.qty - 1);
-      }
-      renderCartPage();
-    } else if (action === "remove") {
-      Cart.remove(id);
-      notify(line.product.name + " removed from your cart.", "info");
-      renderCartPage();
+function buildCartLine(line) {
+  var product = line.product;
+
+  var item = document.createElement("li");
+  item.className = "cart-line";
+
+  var media = document.createElement("a");
+  media.className = "cart-line__media";
+  media.href = "product-details.html?id=" + product.id;
+  var image = document.createElement("img");
+  image.src = product.image;
+  image.alt = product.name;
+  image.width = 72;
+  image.height = 72;
+  media.appendChild(image);
+  item.appendChild(media);
+
+  var body = document.createElement("div");
+  body.className = "cart-line__body";
+
+  var name = document.createElement("h3");
+  name.className = "cart-line__name";
+  var link = document.createElement("a");
+  link.href = media.href;
+  link.textContent = product.name;
+  name.appendChild(link);
+  body.appendChild(name);
+
+  var meta = document.createElement("p");
+  meta.className = "cart-line__meta";
+  meta.textContent = getCategoryName(product.category) + " \u00b7 " + formatPrice(product.price) + " each";
+  body.appendChild(meta);
+
+  var row = document.createElement("div");
+  row.className = "cart-line__row";
+
+  var stepper = document.createElement("div");
+  stepper.className = "stepper stepper--sm";
+
+  var decrease = document.createElement("button");
+  decrease.type = "button";
+  decrease.setAttribute("data-cart-action", "dec");
+  decrease.setAttribute("data-id", product.id);
+  decrease.setAttribute("aria-label", "Decrease quantity");
+  decrease.innerHTML = SVG_MINUS;
+  stepper.appendChild(decrease);
+
+  var input = document.createElement("input");
+  input.type = "number";
+  input.min = "1";
+  input.max = String(product.stock);
+  input.value = String(line.qty);
+  input.setAttribute("data-cart-action", "set");
+  input.setAttribute("data-id", product.id);
+  input.setAttribute("aria-label", "Quantity for " + product.name);
+  stepper.appendChild(input);
+
+  var increase = document.createElement("button");
+  increase.type = "button";
+  increase.setAttribute("data-cart-action", "inc");
+  increase.setAttribute("data-id", product.id);
+  increase.setAttribute("aria-label", "Increase quantity");
+  increase.innerHTML = SVG_PLUS;
+  stepper.appendChild(increase);
+
+  row.appendChild(stepper);
+
+  var lineTotal = document.createElement("strong");
+  lineTotal.className = "cart-line__total";
+  lineTotal.textContent = formatPrice(line.lineTotal);
+  row.appendChild(lineTotal);
+  body.appendChild(row);
+
+  var remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "cart-line__remove";
+  remove.setAttribute("data-cart-action", "remove");
+  remove.setAttribute("data-id", product.id);
+  remove.innerHTML = SVG_TRASH + " Remove";
+  body.appendChild(remove);
+
+  item.appendChild(body);
+  return item;
+}
+
+function renderCartDrawer() {
+  var list = document.getElementById("cart-lines");
+  if (!list) return;
+
+  var lines = Cart.lines();
+  var count = Cart.count();
+  var empty = document.getElementById("cart-empty");
+
+  setText("cart-drawer-count", count + (count === 1 ? " item" : " items"));
+  if (empty) empty.hidden = lines.length !== 0;
+
+  list.innerHTML = "";
+  for (var i = 0; i < lines.length; i++) list.appendChild(buildCartLine(lines[i]));
+
+  updateCartTotals();
+  updateCartFoot();
+
+  /* an emptied cart must fall back to the first step, but never while the
+     confirmation is on screen */
+  if (count === 0 && cartStep !== "items" && cartStep !== "done") setCartStep("items");
+}
+
+function updateCartTotals() {
+  var subtotal = Cart.subtotal();
+  var shipping = Cart.shipping(selectedGovernorate);
+
+  setText("cart-subtotal", formatPrice(subtotal));
+  setText("cart-shipping", shipping === 0 ? "Free" : formatPrice(shipping));
+  setText("cart-total", formatPrice(subtotal + shipping));
+  setText("cart-shipping-label", "Delivery (" + governorateName(selectedGovernorate) + ")");
+
+  var note = document.getElementById("cart-free-shipping");
+  if (note) {
+    if (subtotal >= FREE_SHIPPING_OVER) {
+      note.className = "summary__note";
+      note.textContent = "Free delivery unlocked. Orders over EGP 500 ship for free.";
+    } else {
+      note.className = "summary__note summary__note--plain";
+      note.textContent = "Add " + formatPrice(FREE_SHIPPING_OVER - subtotal) + " more to get free delivery.";
+    }
+  }
+}
+
+function updateCartFoot() {
+  var foot = document.getElementById("cart-foot");
+  if (foot) foot.hidden = cartStep !== "items" || Cart.count() === 0;
+}
+
+function setCartStep(step) {
+  if (step === "checkout" && Cart.count() === 0) step = "items";
+  cartStep = step;
+
+  var items = document.getElementById("cart-step-items");
+  var form = document.getElementById("cart-checkout-form");
+  var done = document.getElementById("cart-step-done");
+  if (items) items.hidden = step !== "items";
+  if (form) form.hidden = step !== "checkout";
+  if (done) done.hidden = step !== "done";
+
+  updateCartFoot();
+
+  var body = document.querySelector(".cart-drawer__body");
+  if (body) body.scrollTop = 0;
+
+  if (step === "checkout") {
+    prefillCheckoutForm();
+    updateCheckoutSummary();
+  }
+}
+
+/* ---------- Open and close ---------- */
+
+function openCartDrawer(step) {
+  var drawer = document.getElementById("cart-drawer");
+  if (!drawer) return;
+
+  lastCartTrigger = document.activeElement;
+  renderCartDrawer();
+  setCartStep(step || "items");
+
+  /* the drawer shows the cart already, so drop any "added to cart" toasts */
+  var stack = document.querySelector(".toast-stack");
+  if (stack) stack.innerHTML = "";
+
+  drawer.classList.add("is-open");
+  drawer.setAttribute("aria-hidden", "false");
+  var backdrop = document.getElementById("cart-backdrop");
+  if (backdrop) backdrop.classList.add("is-open");
+  document.body.classList.add("is-locked");
+
+  var close = document.getElementById("cart-close");
+  if (close) close.focus();
+}
+
+function closeCartDrawer() {
+  var drawer = document.getElementById("cart-drawer");
+  if (!drawer) return;
+
+  drawer.classList.remove("is-open");
+  drawer.setAttribute("aria-hidden", "true");
+  var backdrop = document.getElementById("cart-backdrop");
+  if (backdrop) backdrop.classList.remove("is-open");
+  document.body.classList.remove("is-locked");
+
+  if (lastCartTrigger && typeof lastCartTrigger.focus === "function") lastCartTrigger.focus();
+  lastCartTrigger = null;
+}
+
+/* ---------- Checkout step ---------- */
+
+function prefillCheckoutForm() {
+  var user = typeof getCurrentUser === "function" ? getCurrentUser() : null;
+  if (!user) return;
+  var name = document.getElementById("cart-name");
+  var phone = document.getElementById("cart-phone");
+  if (name && !name.value) name.value = user.name || "";
+  if (phone && !phone.value) phone.value = user.phone || "";
+}
+
+function updateCheckoutSummary() {
+  var subtotal = Cart.subtotal();
+  var shipping = Cart.shipping(selectedGovernorate);
+  var count = Cart.count();
+
+  setText("co-count", count + (count === 1 ? " item" : " items"));
+  setText("co-subtotal", formatPrice(subtotal));
+  setText("co-shipping", shipping === 0 ? "Free" : formatPrice(shipping));
+  setText("co-total", formatPrice(subtotal + shipping));
+}
+
+function placeOrder(form) {
+  var gov = document.getElementById("cart-gov");
+  var governorateId = gov && gov.value ? gov.value : DEFAULT_GOVERNORATE;
+  Cart.setGovernorate(governorateId);
+
+  var lines = Cart.lines();
+  var subtotal = Cart.subtotal();
+  var shipping = Cart.shipping(governorateId);
+  var now = new Date();
+
+  var order = {
+    number: "BZ-" + String(now.getFullYear()).slice(2) +
+      String(now.getMonth() + 1).padStart(2, "0") + "-" +
+      String(Math.floor(1000 + Math.random() * 9000)),
+    date: now.toISOString(),
+    items: lines.map(function (line) {
+      return { id: line.product.id, name: line.product.name, qty: line.qty, price: line.product.price };
+    }),
+    subtotal: subtotal,
+    shipping: shipping,
+    total: subtotal + shipping,
+    payment: "cash on delivery",
+    name: document.getElementById("cart-name").value.trim(),
+    phone: document.getElementById("cart-phone").value.trim(),
+    address: document.getElementById("cart-address").value.trim(),
+    city: document.getElementById("cart-city").value.trim(),
+    governorate: governorateName(governorateId)
+  };
+
+  var orders = typeof readJson === "function" ? readJson(ORDERS_KEY, []) : [];
+  if (!Array.isArray(orders)) orders = [];
+  orders.unshift(order);
+  if (typeof writeJson === "function") writeJson(ORDERS_KEY, orders);
+
+  Cart.clear();
+  showOrderDone(order);
+  return order;
+}
+
+function showOrderDone(order) {
+  setText("done-name", order.name.split(" ")[0] || "customer");
+  setText("done-phone", order.phone);
+  setText("done-number", order.number);
+  setText("done-items", order.items.length + (order.items.length === 1 ? " item" : " items"));
+  setText("done-total", formatPrice(order.total));
+  var addressParts = [order.address, order.city, order.governorate].filter(function (part, index, all) {
+    return part && all.indexOf(part) === index;
+  });
+  setText("done-address", addressParts.join(", "));
+
+  var eta = new Date();
+  var days = order.governorate === "Cairo" || order.governorate === "Giza" ? 3 : 5;
+  eta.setDate(eta.getDate() + days);
+  setText("done-eta", eta.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }));
+
+  setCartStep("done");
+}
+
+/* ---------- Wiring ---------- */
+
+function initCartDrawer() {
+  var drawer = document.getElementById("cart-drawer");
+  if (!drawer) return;
+
+  /* Every "open cart" button on the page, including the one inside a toast */
+  document.addEventListener("click", function (event) {
+    if (event.target.closest("[data-open-cart]")) {
+      event.preventDefault();
+      openCartDrawer("items");
+      return;
+    }
+    if (event.target.closest("[data-close-cart]")) {
+      event.preventDefault();
+      closeCartDrawer();
     }
   });
 
-  body.addEventListener("change", function (event) {
-    var input = event.target.closest('[data-action="set"]');
-    if (!input) return;
-    var id = parseInt(input.getAttribute("data-id"), 10);
-    var value = parseInt(input.value, 10);
-    if (isNaN(value) || value < 1) value = 1;
-    Cart.setQty(id, value);
-    renderCartPage();
+  var close = document.getElementById("cart-close");
+  if (close) close.addEventListener("click", closeCartDrawer);
+
+  var backdrop = document.getElementById("cart-backdrop");
+  if (backdrop) backdrop.addEventListener("click", closeCartDrawer);
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && drawer.classList.contains("is-open")) closeCartDrawer();
   });
 
-  var clearButton = document.getElementById("cart-clear");
-  if (clearButton) {
-    clearButton.addEventListener("click", function () {
-      if (Cart.count() === 0) return;
-      Cart.clear();
-      renderCartPage();
-      notify("Your cart is empty again.", "info");
+  /* Quantity buttons and remove links, by event delegation */
+  var list = document.getElementById("cart-lines");
+  if (list) {
+    list.addEventListener("click", function (event) {
+      var trigger = event.target.closest("[data-cart-action]");
+      if (!trigger || trigger.tagName === "INPUT") return;
+      var id = parseInt(trigger.getAttribute("data-id"), 10);
+      var action = trigger.getAttribute("data-cart-action");
+      var line = findLine(id);
+      if (!line) return;
+
+      if (action === "inc") {
+        if (line.qty >= line.product.stock) {
+          if (typeof showToast === "function") showToast("Only " + line.product.stock + " left in stock.", "info");
+          return;
+        }
+        Cart.setQty(id, line.qty + 1);
+      } else if (action === "dec") {
+        if (line.qty <= 1) {
+          Cart.remove(id);
+          if (typeof showToast === "function") showToast(line.product.name + " removed from your cart.", "info");
+        } else {
+          Cart.setQty(id, line.qty - 1);
+        }
+      } else if (action === "remove") {
+        Cart.remove(id);
+        if (typeof showToast === "function") showToast(line.product.name + " removed from your cart.", "info");
+      }
+    });
+
+    list.addEventListener("change", function (event) {
+      var input = event.target.closest('input[data-cart-action="set"]');
+      if (!input) return;
+      var id = parseInt(input.getAttribute("data-id"), 10);
+      var value = parseInt(input.value, 10);
+      if (isNaN(value) || value < 1) value = 1;
+      Cart.setQty(id, value);
     });
   }
 
-  renderCartPage();
+  /* Step 1 -> step 2 */
+  var checkout = document.getElementById("cart-checkout");
+  if (checkout) {
+    checkout.addEventListener("click", function () {
+      if (Cart.count() === 0) return;
+      setCartStep("checkout");
+    });
+  }
+
+  var back = document.getElementById("cart-back");
+  if (back) back.addEventListener("click", function () { setCartStep("items"); });
+
+  var clear = document.getElementById("cart-clear");
+  if (clear) {
+    clear.addEventListener("click", function () {
+      if (Cart.count() === 0) return;
+      Cart.clear();
+      if (typeof showToast === "function") showToast("Your cart is empty again.", "info");
+    });
+  }
+
+  /* Delivery cost follows the governorate */
+  var gov = document.getElementById("cart-gov");
+  if (gov) {
+    gov.addEventListener("change", function () {
+      Cart.setGovernorate(gov.value);
+      updateCheckoutSummary();
+    });
+  }
+
+  var form = document.getElementById("cart-checkout-form");
+  if (form) {
+    initFormValidation(form);
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      hideAlert("cart-alert");
+      if (!validateForm(form)) {
+        showAlert("cart-alert", "Please check the highlighted fields before placing the order.", "error");
+        return;
+      }
+      if (Cart.count() === 0) {
+        setCartStep("items");
+        return;
+      }
+      placeOrder(form);
+    });
+  }
+
+  renderCartDrawer();
+  updateCartBadge();
 }
 
 function findLine(id) {
@@ -343,38 +593,4 @@ function findLine(id) {
     if (lines[i].product.id === id) return lines[i];
   }
   return null;
-}
-
-/* Small wrapper so cart.js does not crash if main.js has not loaded yet */
-function notify(message, type) {
-  if (typeof window.showToast === "function") window.showToast(message, type);
-}
-
-/* ---------- Checkout summary ---------- */
-
-function updateCheckoutSummary(shipping) {
-  var lines = Cart.lines();
-  var list = document.getElementById("order-items");
-  if (!list) return;
-
-  list.innerHTML = "";
-  for (var i = 0; i < lines.length; i++) {
-    var line = lines[i];
-    var row = document.createElement("div");
-    row.className = "order-item";
-    row.innerHTML =
-      '<div class="order-item__media">' +
-        '<img src="' + line.product.image + '" alt="" width="54" height="54">' +
-      "</div>" +
-      '<div class="order-item__info"><h3></h3><p>Qty ' + line.qty + "</p></div>" +
-      '<span class="order-item__price">' + formatPrice(line.lineTotal) + "</span>";
-    row.querySelector("h3").textContent = line.product.name;
-    list.appendChild(row);
-  }
-
-  var subtotal = Cart.subtotal();
-  setText("co-count", Cart.count() + (Cart.count() === 1 ? " item" : " items"));
-  setText("co-subtotal", formatPrice(subtotal));
-  setText("co-shipping", shipping === 0 ? "Free" : formatPrice(shipping));
-  setText("co-total", formatPrice(subtotal + shipping));
 }

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   validation.js - form validation for the login, register and checkout forms
+   validation.js - form validation for the sign in, register and order forms
    Rules live in the markup: data-validate="required|email"
    ========================================================================== */
 
@@ -39,49 +39,6 @@ var VALIDATORS = {
   city: {
     test: function (value) { return value.trim().length >= 2; },
     message: "Enter your city or district."
-  },
-  postal: {
-    test: function (value) { return value.trim() === "" || /^[0-9]{5}$/.test(value.trim()); },
-    message: "A postal code must be 5 digits."
-  },
-  cardnumber: {
-    test: function (value) {
-      var digits = value.replace(/\s/g, "");
-      if (!/^[0-9]{16}$/.test(digits)) return false;
-      /* Luhn check, the same test a card network uses */
-      var sum = 0;
-      var double = false;
-      for (var i = digits.length - 1; i >= 0; i--) {
-        var digit = parseInt(digits.charAt(i), 10);
-        if (double) {
-          digit *= 2;
-          if (digit > 9) digit -= 9;
-        }
-        sum += digit;
-        double = !double;
-      }
-      return sum % 10 === 0;
-    },
-    message: "Enter a valid 16 digit card number."
-  },
-  expiry: {
-    test: function (value) {
-      var match = /^(0[1-9]|1[0-2])\s*\/\s*([0-9]{2})$/.exec(value.trim());
-      if (!match) return false;
-      var month = parseInt(match[1], 10);
-      var year = 2000 + parseInt(match[2], 10);
-      var now = new Date();
-      var currentYear = now.getFullYear();
-      var currentMonth = now.getMonth() + 1;
-      if (year < currentYear) return false;
-      if (year === currentYear && month < currentMonth) return false;
-      return year <= currentYear + 15;
-    },
-    message: "Use MM/YY and a date in the future."
-  },
-  cvv: {
-    test: function (value) { return /^[0-9]{3,4}$/.test(value.trim()); },
-    message: "The security code is 3 or 4 digits."
   },
   terms: {
     test: function (value, input) { return input.checked; },
@@ -167,7 +124,7 @@ function validateForm(form) {
   return true;
 }
 
-/* Live feedback: check a field when the user leaves it, and clear the error as they fix it */
+/* Live feedback: check a field when the user leaves it, clear the error as they fix it */
 function initFormValidation(form) {
   if (!form) return;
   var inputs = form.querySelectorAll("[data-validate]");
@@ -182,13 +139,13 @@ function initFormValidation(form) {
         if (field && field.classList.contains("is-invalid")) validateField(input);
       });
       input.addEventListener("change", function () {
-        if (input.type === "checkbox") validateField(input);
+        if (input.type === "checkbox" || input.tagName === "SELECT") validateField(input);
       });
     })(inputs[i]);
   }
 }
 
-/* Password strength meter used on the register page */
+/* Password strength meter used on the create account form */
 function scorePassword(value) {
   var score = 0;
   if (value.length >= 8) score++;
@@ -218,19 +175,12 @@ function initStrengthMeter(inputId, meterId, labelId) {
       }
     }
     if (label) {
-      label.textContent = input.value === "" ? "Use 8 or more characters with letters and numbers." : "Password strength: " + names[score];
+      label.textContent = input.value === ""
+        ? "Use 8 or more characters with letters and numbers."
+        : "Password strength: " + names[score];
     }
   }
 
   input.addEventListener("input", update);
   update();
-}
-
-/* Small helpers used by the checkout and auth flows */
-function isEmail(value) {
-  return VALIDATORS.email.test(value);
-}
-
-function isEgyptianPhone(value) {
-  return VALIDATORS.phone.test(value);
 }

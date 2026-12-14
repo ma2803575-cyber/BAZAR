@@ -1,6 +1,8 @@
 /* ==========================================================================
    main.js - shared page behaviour and the page specific controllers
    Load order: products.js -> cart.js -> validation.js -> main.js
+   Pages: index.html (data-page="shop"), product-details.html ("product"),
+          login.html ("login")
    ========================================================================== */
 
 /* ---------- Small helpers ---------- */
@@ -44,7 +46,8 @@ function showToast(message, type) {
   var icon = type === "info"
     ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>'
     : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>';
-  toast.innerHTML = icon + "<span>" + escapeHtml(message) + '</span><a href="cart.html">View cart</a>';
+  toast.innerHTML = icon + "<span>" + escapeHtml(message) + "</span>" +
+    '<button class="toast__action" type="button" data-open-cart>View cart</button>';
   stack.appendChild(toast);
   window.setTimeout(function () {
     toast.classList.add("is-out");
@@ -123,7 +126,7 @@ function initHeader() {
       event.preventDefault();
       var input = qs("input[name='q']", search);
       var term = input ? input.value.trim() : "";
-      var url = "products.html";
+      var url = "index.html";
       if (term) url += "?q=" + encodeURIComponent(term);
       window.location.href = url;
     });
@@ -136,29 +139,11 @@ function initHeader() {
 /* Show the signed in name in the header, or "Sign in" */
 function updateAccountLabel() {
   var label = qs("[data-account-label]");
-  var sub = qs("[data-account-sub]");
   var user = getCurrentUser();
   if (label) label.textContent = user ? user.name.split(" ")[0] : "Sign in";
-  if (sub) sub.textContent = user ? "My account" : "Account";
 }
 
-/* ---------- Home page ---------- */
-
-function initHome() {
-  var grid = qs("#featured-grid");
-  if (grid) {
-    var featured = PRODUCTS.slice().sort(function (a, b) { return b.rating - a.rating; }).slice(0, 8);
-    grid.innerHTML = featured.map(productCardHtml).join("");
-  }
-
-  var dealsGrid = qs("#deals-grid");
-  if (dealsGrid) {
-    var deals = PRODUCTS.filter(function (p) { return discountPercent(p) >= 15; }).slice(0, 4);
-    dealsGrid.innerHTML = deals.map(productCardHtml).join("");
-  }
-}
-
-/* ---------- Products page ---------- */
+/* ---------- Shop page ---------- */
 
 var shopState = {
   q: "",
@@ -287,7 +272,7 @@ function renderActiveFilters() {
   bar.innerHTML = chips.map(function (chip) {
     return '<span class="pill">' + escapeHtml(chip.label) +
       '<button type="button" data-chip="' + chip.type + '" data-value="' + escapeHtml(chip.value || "") + '" aria-label="Remove filter ' + escapeHtml(chip.label) + '">' +
-      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>' +
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M18 6L6 18M6 6l12 12"/></svg>' +
       "</button></span>";
   }).join("");
 
@@ -464,18 +449,18 @@ function initProductPage() {
         "</div>" +
         "<h2>We could not find that product</h2>" +
         "<p>The link may be out of date. Everything else is still in the shop.</p>" +
-        '<a class="btn btn--primary" href="products.html">Browse all products</a>' +
+        '<a class="btn btn--primary" href="index.html">Browse all products</a>' +
       "</div>";
     return;
   }
 
-  document.title = product.name + " | Dokan";
+  document.title = product.name + " | Bazar";
   var categoryName = getCategoryName(product.category);
   var discount = discountPercent(product);
   var crumbs = qs("#pdp-category");
   if (crumbs) {
     crumbs.textContent = categoryName;
-    crumbs.href = "products.html?category=" + product.category;
+    crumbs.href = "index.html?category=" + product.category;
   }
   var crumbName = qs("#pdp-crumb-name");
   if (crumbName) crumbName.textContent = product.name;
@@ -516,7 +501,7 @@ function initProductPage() {
         "<h1>" + escapeHtml(product.name) + "</h1>" +
         '<div class="pdp__meta">' + starsHtml(product.rating) +
           "<span><strong>" + product.rating.toFixed(1) + "</strong> (" + product.reviews + " reviews)</span>" +
-          '<span class="sep"></span><span>SKU NM-' + (1000 + product.id) + "</span>" +
+          '<span class="sep"></span><span>SKU BZ-' + (1000 + product.id) + "</span>" +
           '<span class="sep"></span><span>' + (product.stock > 0 ? "In stock" : "Out of stock") + "</span>" +
         "</div>" +
         '<div class="pdp__price"><strong>' + formatPrice(product.price) + "</strong>" +
@@ -602,7 +587,7 @@ function initProductPage() {
   if (buy) {
     buy.addEventListener("click", function () {
       Cart.add(product.id, readQty());
-      window.location.href = "checkout.html";
+      openCartDrawer("checkout");
     });
   }
 
@@ -615,10 +600,9 @@ function initProductPage() {
 
 /* ---------- Accounts (simulated, Local Storage only) ---------- */
 
-var USERS_KEY = "dokan.users.v1";
-var SESSION_KEY = "dokan.user.v1";
-var ORDERS_KEY = "dokan.orders.v1";
-var DEMO_USER = { name: "Demo Shopper", email: "demo@dokan.eg", phone: "01012345678", password: "Demo1234" };
+var USERS_KEY = "bazar.users.v1";
+var SESSION_KEY = "bazar.user.v1";
+var DEMO_USER = { name: "Demo Shopper", email: "demo@bazar.eg", phone: "01012345678", password: "Demo1234" };
 
 function readJson(key, fallback) {
   try {
@@ -665,7 +649,6 @@ function showAlert(id, message, type) {
   var box = document.getElementById(id);
   if (!box) return;
   box.className = "alert alert--" + (type || "error") + " is-visible";
-  box.innerHTML = "";
   var icon = type === "success"
     ? '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>'
     : '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>';
@@ -678,12 +661,63 @@ function hideAlert(id) {
   if (box) box.className = "alert";
 }
 
-/* ---------- Login page ---------- */
+/* ---------- Account page: sign in and create account in two tabs ---------- */
 
-function initLoginPage() {
-  var form = qs("#login-form");
-  if (!form) return;
+function selectAuthTab(tab) {
+  var tabs = qsa(".auth-tab");
+  for (var i = 0; i < tabs.length; i++) {
+    var on = tabs[i] === tab;
+    tabs[i].setAttribute("aria-selected", on ? "true" : "false");
+    tabs[i].classList.toggle("is-active", on);
+    var pane = document.getElementById(tabs[i].getAttribute("aria-controls"));
+    if (pane) pane.hidden = !on;
+  }
+}
 
+function initAuthTabs() {
+  var tabs = qsa(".auth-tab");
+  if (!tabs.length) return;
+
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      selectAuthTab(tab);
+      hideAlert("login-alert");
+      hideAlert("register-alert");
+    });
+  });
+
+  /* login.html#signup opens the create account tab directly */
+  if (window.location.hash === "#signup") {
+    var signup = qs("#tab-signup");
+    if (signup) selectAuthTab(signup);
+  }
+}
+
+/* Show the signed in card, or the two forms when nobody is signed in */
+function renderAccountState() {
+  var user = getCurrentUser();
+  var panel = qs("#account-panel");
+  var forms = qs("#auth-forms");
+  var switchLine = qs(".auth__switch");
+
+  if (panel) panel.hidden = !user;
+  if (forms) forms.hidden = !!user;
+  if (switchLine) switchLine.hidden = !!user;
+
+  if (user) {
+    var name = qs("#account-name");
+    var email = qs("#account-email");
+    if (name) name.textContent = user.name;
+    if (email) email.textContent = user.email;
+  }
+}
+
+function initAuthPage() {
+  var loginForm = qs("#login-form");
+  var registerForm = qs("#register-form");
+  if (!loginForm && !registerForm) return;
+
+  /* the demo account exists on first visit, so the form can be tried at once */
   var users = getUsers();
   var hasDemo = users.some(function (user) { return user.email === DEMO_USER.email; });
   if (!hasDemo) {
@@ -691,249 +725,79 @@ function initLoginPage() {
     writeJson(USERS_KEY, users);
   }
 
-  var current = getCurrentUser();
-  var panel = qs("#account-panel");
-  if (current && panel) {
-    panel.hidden = false;
-    qs("#account-name").textContent = current.name;
-    qs("#account-email").textContent = current.email;
-    form.closest(".auth__form").classList.add("is-hidden");
-    var signOutButton = qs("#sign-out");
-    if (signOutButton) {
-      signOutButton.addEventListener("click", function () {
-        signOut();
-        panel.hidden = true;
-        form.closest(".auth__form").classList.remove("is-hidden");
-        showAlert("login-alert", "You have been signed out.", "info");
-      });
-    }
-  }
+  initAuthTabs();
+  renderAccountState();
 
-  initFormValidation(form);
-
-  form.addEventListener("submit", function (event) {
-    event.preventDefault();
-    hideAlert("login-alert");
-    if (!validateForm(form)) return;
-
-    var email = qs("#login-email").value.trim().toLowerCase();
-    var password = qs("#login-password").value;
-
-    var match = getUsers().filter(function (user) { return user.email.toLowerCase() === email; })[0];
-    if (!match) {
-      showAlert("login-alert", "We could not find an account with that email. Please register first.", "error");
-      return;
-    }
-    if (match.password !== password) {
-      showAlert("login-alert", "That password is not correct. Please try again.", "error");
-      return;
-    }
-
-    setCurrentUser({ name: match.name, email: match.email, phone: match.phone || "" });
-    showAlert("login-alert", "Welcome back, " + match.name.split(" ")[0] + ". Taking you to the shop...", "success");
-    window.setTimeout(function () { window.location.href = "index.html"; }, 1100);
-  });
-}
-
-/* ---------- Register page ---------- */
-
-function initRegisterPage() {
-  var form = qs("#register-form");
-  if (!form) return;
-
-  initFormValidation(form);
-  initStrengthMeter("register-password", "strength-meter", "strength-label");
-
-  form.addEventListener("submit", function (event) {
-    event.preventDefault();
-    hideAlert("register-alert");
-    if (!validateForm(form)) return;
-
-    var name = qs("#register-name").value.trim();
-    var email = qs("#register-email").value.trim().toLowerCase();
-    var phone = qs("#register-phone").value.replace(/[\s-]/g, "");
-    var password = qs("#register-password").value;
-
-    var users = getUsers();
-    var exists = users.some(function (user) { return user.email.toLowerCase() === email; });
-    if (exists) {
-      showAlert("register-alert", "An account with this email already exists. Try signing in instead.", "error");
-      return;
-    }
-
-    users.push({ name: name, email: email, phone: phone, password: password, joined: new Date().toISOString() });
-    writeJson(USERS_KEY, users);
-    setCurrentUser({ name: name, email: email, phone: phone });
-    showAlert("register-alert", "Account created. Welcome to Dokan, " + name.split(" ")[0] + "!", "success");
-    window.setTimeout(function () { window.location.href = "index.html"; }, 1200);
-  });
-}
-
-/* ---------- Checkout page ---------- */
-
-function initCheckoutPage() {
-  var form = qs("#checkout-form");
-  if (!form) return;
-
-  var layout = qs("#checkout-layout");
-  var empty = qs("#checkout-empty");
-  var success = qs("#order-success");
-
-  if (Cart.count() === 0) {
-    if (layout) layout.hidden = true;
-    if (empty) empty.hidden = false;
-    return;
-  }
-
-  if (layout) layout.hidden = false;
-  if (empty) empty.hidden = true;
-
-  var user = getCurrentUser();
-  if (user) {
-    if (qs("#checkout-name") && !qs("#checkout-name").value) qs("#checkout-name").value = user.name || "";
-    if (qs("#checkout-email") && !qs("#checkout-email").value) qs("#checkout-email").value = user.email || "";
-    if (qs("#checkout-phone") && !qs("#checkout-phone").value) qs("#checkout-phone").value = user.phone || "";
-  }
-
-  var gov = qs("#checkout-gov");
-  function currentShipping() {
-    return Cart.shipping(gov ? gov.value : "cairo");
-  }
-
-  updateCheckoutSummary(currentShipping());
-  if (gov) {
-    gov.addEventListener("change", function () {
-      updateCheckoutSummary(currentShipping());
+  var signOutButton = qs("#sign-out");
+  if (signOutButton) {
+    signOutButton.addEventListener("click", function () {
+      signOut();
+      renderAccountState();
+      var signin = qs("#tab-signin");
+      if (signin) selectAuthTab(signin);
+      showAlert("login-alert", "You have been signed out.", "info");
     });
   }
 
-  /* Payment method: card fields only matter for the online option */
-  var cardFields = qs("#card-fields");
-  var cardInputs = qsa("[data-card]", cardFields || document);
-  var paymentRadios = qsa('input[name="payment"]');
-  function syncPayment() {
-    var selected = qs('input[name="payment"]:checked');
-    var online = selected && selected.value === "online";
-    if (cardFields) cardFields.classList.toggle("is-visible", !!online);
-    cardInputs.forEach(function (input) {
-      if (online) {
-        input.setAttribute("data-validate", input.getAttribute("data-card-rules"));
-      } else {
-        input.removeAttribute("data-validate");
-        clearFieldError(input);
+  if (loginForm) {
+    initFormValidation(loginForm);
+    loginForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      hideAlert("login-alert");
+      if (!validateForm(loginForm)) {
+        showAlert("login-alert", "Please check the email and password fields.", "error");
+        return;
       }
-    });
-  }
-  paymentRadios.forEach(function (radio) { radio.addEventListener("change", syncPayment); });
-  syncPayment();
 
-  initFormValidation(form);
+      var email = qs("#login-email").value.trim().toLowerCase();
+      var password = qs("#login-password").value;
 
-  /* Format the card number in groups of four as the customer types */
-  var cardNumber = qs("#card-number");
-  if (cardNumber) {
-    cardNumber.addEventListener("input", function () {
-      var digits = cardNumber.value.replace(/\D/g, "").slice(0, 16);
-      cardNumber.value = digits.replace(/(.{4})/g, "$1 ").trim();
-    });
-  }
-  var expiry = qs("#card-expiry");
-  if (expiry) {
-    expiry.addEventListener("input", function () {
-      var digits = expiry.value.replace(/\D/g, "").slice(0, 4);
-      expiry.value = digits.length > 2 ? digits.slice(0, 2) + "/" + digits.slice(2) : digits;
+      var match = getUsers().filter(function (user) { return user.email.toLowerCase() === email; })[0];
+      if (!match) {
+        showAlert("login-alert", "We could not find an account with that email. Please create one first.", "error");
+        return;
+      }
+      if (match.password !== password) {
+        showAlert("login-alert", "That password is not correct. Please try again.", "error");
+        return;
+      }
+
+      setCurrentUser({ name: match.name, email: match.email, phone: match.phone || "" });
+      showAlert("login-alert", "Welcome back, " + match.name.split(" ")[0] + ". Taking you to the shop...", "success");
+      window.setTimeout(function () { window.location.href = "index.html"; }, 1100);
     });
   }
 
-  form.addEventListener("submit", function (event) {
-    event.preventDefault();
-    hideAlert("checkout-alert");
-    if (!validateForm(form)) {
-      showAlert("checkout-alert", "Please check the highlighted fields before placing your order.", "error");
-      return;
-    }
+  if (registerForm) {
+    initFormValidation(registerForm);
+    initStrengthMeter("register-password", "strength-meter", "strength-label");
+    registerForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      hideAlert("register-alert");
+      if (!validateForm(registerForm)) {
+        showAlert("register-alert", "Please check the highlighted fields.", "error");
+        return;
+      }
 
-    var selectedPayment = qs('input[name="payment"]:checked');
-    var payment = selectedPayment ? selectedPayment.value : "cod";
-    var lines = Cart.lines();
-    var subtotal = Cart.subtotal();
-    var shipping = currentShipping();
-    var total = subtotal + shipping;
-    var now = new Date();
-    var orderNumber = "NM-" + String(now.getFullYear()).slice(2) + String(now.getMonth() + 1).padStart(2, "0") + "-" +
-      String(Math.floor(1000 + Math.random() * 9000));
+      var name = qs("#register-name").value.trim();
+      var email = qs("#register-email").value.trim().toLowerCase();
+      var phone = qs("#register-phone").value.replace(/[\s-]/g, "");
+      var password = qs("#register-password").value;
 
-    var order = {
-      number: orderNumber,
-      date: now.toISOString(),
-      items: lines.map(function (line) {
-        return { id: line.product.id, name: line.product.name, qty: line.qty, price: line.product.price };
-      }),
-      subtotal: subtotal,
-      shipping: shipping,
-      total: total,
-      payment: payment,
-      name: qs("#checkout-name").value.trim(),
-      email: qs("#checkout-email").value.trim(),
-      phone: qs("#checkout-phone").value.trim(),
-      address: qs("#checkout-address").value.trim(),
-      city: qs("#checkout-city").value.trim(),
-      governorate: gov ? gov.options[gov.selectedIndex].text : "",
-      notes: qs("#checkout-notes") ? qs("#checkout-notes").value.trim() : ""
-    };
+      var accounts = getUsers();
+      var exists = accounts.some(function (user) { return user.email.toLowerCase() === email; });
+      if (exists) {
+        showAlert("register-alert", "An account with this email already exists. Try signing in instead.", "error");
+        return;
+      }
 
-    var orders = readJson(ORDERS_KEY, []);
-    if (!Array.isArray(orders)) orders = [];
-    orders.unshift(order);
-    writeJson(ORDERS_KEY, orders);
-
-    Cart.clear();
-    renderConfirmation(order, form, layout, success);
-  });
-}
-
-function renderConfirmation(order, form, layout, success) {
-  if (layout) layout.hidden = true;
-  if (!success) return;
-  success.hidden = false;
-
-  setText("conf-number", order.number);
-  setText("conf-email", order.email);
-  setText("conf-total", formatPrice(order.total));
-  setText("conf-payment", order.payment === "online" ? "Paid online (simulated)" : "Cash on delivery");
-  setText("conf-address", order.address + ", " + order.city + ", " + order.governorate);
-  setText("conf-name", order.name);
-  setText("conf-phone", order.phone);
-  setText("conf-items", order.items.length + (order.items.length === 1 ? " item" : " items"));
-
-  var eta = new Date();
-  var days = order.governorate === "Cairo" || order.governorate === "Giza" ? 3 : 5;
-  eta.setDate(eta.getDate() + days);
-  var options = { weekday: "long", day: "numeric", month: "long" };
-  setText("conf-eta", eta.toLocaleDateString("en-GB", options));
-
-  var list = qs("#conf-items-list");
-  if (list) {
-    list.innerHTML = "";
-    order.items.forEach(function (item) {
-      var row = document.createElement("div");
-      row.className = "order-item";
-      row.innerHTML = '<div class="order-item__info"><h3></h3><p>Qty ' + item.qty + "</p></div>" +
-        '<span class="order-item__price">' + formatPrice(item.price * item.qty) + "</span>";
-      row.querySelector("h3").textContent = item.name;
-      list.appendChild(row);
+      accounts.push({ name: name, email: email, phone: phone, password: password, joined: new Date().toISOString() });
+      writeJson(USERS_KEY, accounts);
+      setCurrentUser({ name: name, email: email, phone: phone });
+      showAlert("register-alert", "Account created. Welcome to Bazar, " + name.split(" ")[0] + "!", "success");
+      window.setTimeout(function () { window.location.href = "index.html"; }, 1200);
     });
   }
-
-  /* mark the progress steps as complete */
-  var stepItems = qsa(".steps li").filter(function (item) { return !item.classList.contains("line"); });
-  if (stepItems.length === 3) {
-    stepItems[1].classList.remove("is-current");
-    stepItems[1].classList.add("is-done");
-    stepItems[2].classList.add("is-done");
-  }
-
-  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 /* ---------- Password visibility toggle ---------- */
@@ -954,15 +818,12 @@ function initPasswordToggles() {
 
 document.addEventListener("DOMContentLoaded", function () {
   initHeader();
+  initCartDrawer();
 
   var page = document.body.getAttribute("data-page");
-  if (page === "home") initHome();
-  if (page === "products") initShopPage();
+  if (page === "shop") initShopPage();
   if (page === "product") initProductPage();
-  if (page === "cart") initCartPage();
-  if (page === "checkout") initCheckoutPage();
-  if (page === "login") initLoginPage();
-  if (page === "register") initRegisterPage();
+  if (page === "login") initAuthPage();
 
   initPasswordToggles();
   initAddToCart(document);
